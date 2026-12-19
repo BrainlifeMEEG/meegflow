@@ -275,3 +275,18 @@ def test_event_regex_capture_group(tmp_path):
         spec2 = load_spec(_with(lambda m: m["universe"][4].update(event_regex="^Stimulus/")))
         run_subject(spec2, make_raw(seed=0, n_trials=60, prefix="Stimulus/S", extra_markers=True),
                     "s0", str(tmp_path / "c"), log=None)
+
+
+def test_group_analysis_subset(small_run, tmp_path):
+    spec, dirs, _, _ = small_run
+    res = run_group(spec, dirs, str(tmp_path / "g"), str(tmp_path / "f"), log=None, analyses=["N1"])
+    assert set(res["summary"].analysis) == {"N1"}
+    assert len(res["cluster"]) == 0
+    with pytest.raises(MultiverseError, match="H9"):
+        run_group(spec, dirs, str(tmp_path / "g2"), str(tmp_path / "f2"), log=None, analyses=["H9"])
+
+
+def test_cluster_decim(tmp_path):
+    d = _with(lambda m: m["analyses"]["hits"]["cluster"].update(decim=2))
+    spec = load_spec(d)
+    assert spec.analyses["hits"].cluster["decim"] == 2

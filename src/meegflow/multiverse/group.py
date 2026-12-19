@@ -183,7 +183,7 @@ def cluster_stats(spec: Spec, subjects: Dict[str, dict], n_jobs: int = 1,
                     continue
                 X_full = np.stack([arrays[(s, u.uid, ka)][pidx] - arrays[(s, u.uid, kb)][pidx] for s in subs])
                 for wname, (t0, t1) in cl["windows"].items():
-                    tsel = np.where((times >= t0 - 1e-9) & (times <= t1 + 1e-9))[0]
+                    tsel = np.where((times >= t0 - 1e-9) & (times <= t1 + 1e-9))[0][::cl["decim"]]
                     if tsel.size == 0:
                         raise MultiverseError(f"analyses.{a.name}.cluster.windows.{wname}: no sample in the epoch.")
                     X = X_full[:, :, tsel].transpose(0, 2, 1)  # subjects x times x channels
@@ -269,10 +269,19 @@ def share_significant(res: pd.DataFrame, factors: List[str]) -> pd.DataFrame:
 
 
 def run_group(spec: Spec, subject_dirs: List[str], out_dir: str, figs_dir: str, n_jobs: int = 1,
-              log: Optional[Callable[[str], None]] = print) -> dict:
-    """Compute every test, the summaries and the figures; write tables to ``out_dir``."""
+              log: Optional[Callable[[str], None]] = print, analyses: Optional[List[str]] = None) -> dict:
+    """Compute every test, the summaries and the figures; write tables to ``out_dir``.
+
+    ``analyses`` restricts the group step to some analyses of the specification (default: all).
+    """
+    import dataclasses
     from . import plots
     log = log or (lambda m: None)
+    if analyses:
+        unknown = [a for a in analyses if a not in spec.analyses]
+        if unknown:
+            raise MultiverseError(f"analyses {unknown} are not in the specification ({list(spec.analyses)}).")
+        spec = dataclasses.replace(spec, analyses={k: v for k, v in spec.analyses.items() if k in analyses})
     os.makedirs(out_dir, exist_ok=True)
     os.makedirs(figs_dir, exist_ok=True)
     subjects = load_subject_dirs(spec, subject_dirs)

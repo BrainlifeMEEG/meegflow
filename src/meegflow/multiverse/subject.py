@@ -7,7 +7,8 @@ stays at about (number of forks on the path) x (size of the data).
 Outputs (in ``out_dir``):
 
 ``scores.tsv``      one row per universe x analysis x condition x channels x window x score
-``evokeds-ave.fif`` every condition average of every universe (comment ``<universe>/<condition key>``)
+``evokeds-ave.fif`` condition averages (comment ``<universe>/<condition key>``): every universe for the
+                    conditions of cluster analyses, the default (or first) universe for all conditions
 ``trials.tsv``      trials per universe and condition
 ``leaves.tsv``      per universe: status, epochs kept, data hash, identical-data group
 ``steps.tsv``       per computed tree node: fork path, op, summary (bad channels, ICA components, ...), seconds
@@ -29,7 +30,7 @@ import pandas as pd
 
 from .errors import MultiverseError
 from .measures import (all_condition_regexes, check_channels, check_conditions_against_events,
-                       measure_universe)
+                       condition_key, measure_universe)
 from .ops import Context, State
 from .spec import Fork, Spec, Step, viable_prefixes
 
@@ -103,7 +104,8 @@ def run_subject(spec: Spec, raw, subject: str, out_dir: str, n_jobs: int = 1,
         bads = list(state.epochs.info["bads"])
         rows, evs, counts = measure_universe(spec, u.uid, state.epochs)
         score_rows.extend(rows)
-        evokeds.extend(evs.values())
+        # keep what the group step reads: every universe for cluster tests, the reference universe for figures
+        evokeds.extend(ev for key, ev in evs.items() if u.uid == ref_uid or key in cluster_keys)
         for key, n in counts.items():
             trial_rows.append({"universe": u.uid, "condition_key": key, "n_trials": n})
         leaf_rows.append({"universe": u.uid, "status": "ok", "error": "", "n_epochs": len(state.epochs),
@@ -132,6 +134,9 @@ def run_subject(spec: Spec, raw, subject: str, out_dir: str, n_jobs: int = 1,
                 continue
             walk(i + 1, st, prefix + [o])
 
+    ref_uid = spec.default_uid or spec.universes[0].uid
+    cluster_keys = {condition_key(rx) for a in spec.analyses.values() if a.cluster
+                    for conds in a.conditions.values() for rx in conds.values()}
     log(f"subject {subject}: {len(spec.universes)} universes, {len(spec.forks)} forks")
     walk(0, State(raw=raw), [])
 

@@ -48,6 +48,7 @@ CLUSTER_SCHEMA = {
     "n_permutations": Param("int", 1000, min=10),
     "tail": Param("int", 0, choices=[-1, 0, 1]),
     "exclude_channels": Param("list", [], item="str"),
+    "decim": Param("int", 1, min=1, doc="keep every n-th sample for the test (speed; the time resolution drops)"),
 }
 
 ANALYSIS_SCHEMA = {
