@@ -19,7 +19,8 @@ EXTRA = ["M1", "M2", "Afp9", "Afp10", "IO1", "IO2", "VEOG", "HEOG"]
 OCC = ["O1", "Oz", "O2", "PO7", "PO8", "Iz"]
 
 
-def make_raw(seed=0, n_trials=240, effect_uv=0.0, sfreq=256.0, blink_rate=0.2, drift_uv=20.0):
+def make_raw(seed=0, n_trials=240, effect_uv=0.0, sfreq=256.0, blink_rate=0.2, drift_uv=20.0,
+             prefix="", extra_markers=False):
     rng = np.random.default_rng(seed)
     names = SCALP + EXTRA
     soa = 1.6
@@ -61,5 +62,9 @@ def make_raw(seed=0, n_trials=240, effect_uv=0.0, sfreq=256.0, blink_rate=0.2, d
     raw = mne.io.RawArray(data, info, verbose="error")
     mont = mne.channels.make_standard_montage("standard_1005")
     raw.set_montage(mont, on_missing="ignore")
-    raw.set_annotations(mne.Annotations(onsets, [0.0] * n_trials, codes))
+    desc = [prefix + c for c in codes]
+    if extra_markers:  # e.g. a recording-start marker and button presses that are not stimuli
+        onsets = list(onsets) + [0.01] + [o + 0.8 for o in onsets[:10]]
+        desc = desc + ["New Segment/"] + ["Response/R  1"] * 10
+    raw.set_annotations(mne.Annotations(onsets, [0.0] * len(desc), desc))
     return raw

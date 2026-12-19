@@ -43,7 +43,10 @@ def _data_hash(epochs) -> str:
 
 def run_subject(spec: Spec, raw, subject: str, out_dir: str, n_jobs: int = 1,
                 log: Optional[Callable[[str], None]] = print) -> dict:
-    """Run all universes on ``raw`` (an MNE Raw, loaded) and write the outputs to ``out_dir``."""
+    """Run all universes on ``raw`` (an MNE Raw, loaded) and write the outputs to ``out_dir``.
+
+    ``raw`` is consumed: the steps before the first fork modify it in place.
+    """
     log = log or (lambda m: None)
     os.makedirs(out_dir, exist_ok=True)
     ctx = Context(seed=spec.seed, n_jobs=n_jobs)

@@ -388,7 +388,9 @@ def _epoch_check(p, where):
     {
         "tmin": Param("number"),
         "tmax": Param("number"),
-        "event_regex": Param("str", ".*", doc="only annotation descriptions matching this (re.search) become events"),
+        "event_regex": Param("str", ".*", doc="only annotation descriptions matching this (re.search) become "
+                                              "events; with a capture group, the event name is the first group "
+                                              "(e.g. '(\\d{4})$' turns 'Stimulus/S1129' into '1129')"),
         "reject_by_annotation": Param("bool", True),
         "decim": Param("int", 1, min=1),
     },
@@ -403,11 +405,21 @@ def _epoch(state, p, ctx):
         rx = re.compile(p["event_regex"])
     except re.error as e:
         raise MultiverseError(f"epoch: invalid event_regex {p['event_regex']!r}: {e}")
-    descs = sorted({d for d in state.raw.annotations.description if rx.search(d)})
-    if not descs:
-        raise MultiverseError(f"epoch: no annotation matches event_regex {p['event_regex']!r}.")
-    event_id = {d: i + 1 for i, d in enumerate(descs)}
-    events, event_id = mne.events_from_annotations(state.raw, event_id=event_id, verbose="error")
+    name_of = {}
+    for d in set(state.raw.annotations.description):
+        m = rx.search(d)
+        if m:
+            name = m.group(1) if rx.groups else d
+            if not name:
+                raise MultiverseError(f"epoch: event_regex {p['event_regex']!r} captures an empty name.")
+            name_of[d] = name
+    if not name_of:
+        raise MultiverseError(f"epoch: no annotation matches event_regex {p['event_regex']!r} "
+                              f"({len(set(state.raw.annotations.description))} distinct annotation descriptions).")
+    names = sorted(set(name_of.values()))
+    event_id = {n: i + 1 for i, n in enumerate(names)}
+    events, _ = mne.events_from_annotations(
+        state.raw, event_id={d: event_id[n] for d, n in name_of.items()}, verbose="error")
     state.epochs = mne.Epochs(
         state.raw, events, event_id, tmin=p["tmin"], tmax=p["tmax"], baseline=None,
         reject_by_annotation=p["reject_by_annotation"], decim=p["decim"], preload=True,

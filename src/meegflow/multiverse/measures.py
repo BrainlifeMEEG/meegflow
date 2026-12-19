@@ -53,10 +53,10 @@ def check_conditions_against_events(spec, event_names: List[str]):
         for opt, conds in a.conditions.items():
             for cname, rx in conds.items():
                 if not match_events(event_names, rx):
-                    shown = event_names[:12] + (["..."] if len(event_names) > 12 else [])
                     raise MultiverseError(
                         f"analyses.{a.name}: condition {cname!r} (option {opt!r}, regex {rx!r}) matches none "
-                        f"of the {len(event_names)} event names in the data (e.g. {shown})."
+                        f"of the {len(event_names)} event names kept by the epoch step. Check the condition "
+                        f"regexes against the epoch step's event_regex."
                     )
 
 

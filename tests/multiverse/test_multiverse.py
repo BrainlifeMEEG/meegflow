@@ -256,3 +256,22 @@ def test_seed_determinism(tmp_path):
         run_subject(spec, make_raw(seed=0, n_trials=60), "s0", str(tmp_path / k), log=None)
         out.append(pd.read_csv(tmp_path / k / "leaves.tsv", sep="\t").data_hash.tolist())
     assert out[0] == out[1]
+
+
+def test_event_regex_capture_group(tmp_path):
+    """Prefixed marker names (e.g. BrainVision 'Stimulus/S1129') map to the code via a capture group."""
+    def mutate(m):
+        m["universe"][4]["event_regex"] = "^Stimulus/S?(\\d{4})$"
+    spec = load_spec(_with(mutate))
+    raw = make_raw(seed=0, n_trials=60, prefix="Stimulus/S", extra_markers=True)
+    run_subject(spec, raw, "s0", str(tmp_path / "a"), log=None)
+    trials = pd.read_csv(tmp_path / "a" / "trials.tsv", sep="\t")
+    plain = load_spec(SMALL)
+    run_subject(plain, make_raw(seed=0, n_trials=60), "s0", str(tmp_path / "b"), log=None)
+    trials_b = pd.read_csv(tmp_path / "b" / "trials.tsv", sep="\t")
+    assert trials.n_trials.tolist() == trials_b.n_trials.tolist()
+    # without the group the prefixed names no longer match the conditions
+    with pytest.raises(MultiverseError, match="matches none"):
+        spec2 = load_spec(_with(lambda m: m["universe"][4].update(event_regex="^Stimulus/")))
+        run_subject(spec2, make_raw(seed=0, n_trials=60, prefix="Stimulus/S", extra_markers=True),
+                    "s0", str(tmp_path / "c"), log=None)
