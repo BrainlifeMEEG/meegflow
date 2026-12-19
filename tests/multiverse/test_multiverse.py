@@ -290,3 +290,16 @@ def test_cluster_decim(tmp_path):
     d = _with(lambda m: m["analyses"]["hits"]["cluster"].update(decim=2))
     spec = load_spec(d)
     assert spec.analyses["hits"].cluster["decim"] == 2
+
+
+def test_detect_bad_channels_finds_noisy_channel_only():
+    from meegflow.multiverse.ops import OPS, Context, State
+    from meegflow.multiverse.schema import validate_params
+    raw = make_raw(seed=3, n_trials=120, bad_channels=["T7"], blink_rate=0.3)
+    raw.set_channel_types({c: "eog" for c in ["VEOG", "HEOG", "IO1", "IO2", "Afp9", "Afp10"]})
+    raw.filter(0.1, None, verbose="error")
+    op = OPS["detect_bad_channels"]
+    params = validate_params({"exclude": ["POz"]}, op.schema, "test")
+    st = State(raw=raw)
+    out = op.func(st, params, Context(seed=0, n_jobs=1))
+    assert out["bads"] == ["T7"]

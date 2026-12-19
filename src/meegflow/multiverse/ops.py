@@ -226,10 +226,11 @@ def _robust_z(x):
 @register(
     "detect_bad_channels",
     {
-        "z_threshold": Param("number", 4.0, min=0, doc="robust z-score above which a channel is bad"),
+        "z_threshold": Param("number", 5.0, min=0, doc="robust z-score above which a channel is bad"),
         "max_iter": Param("int", 2, min=1),
-        "measures": Param("list", ["variance", "high_frequency"], item="str",
-                          doc="variance (log-variance), high_frequency (>h_split Hz / total power), flat"),
+        "measures": Param("list", ["deviation", "high_frequency", "flat"], item="str",
+                          doc="deviation (robust amplitude), high_frequency (amplitude above h_split Hz relative "
+                              "to below), flat"),
         "h_split": Param("number", 40.0, min=0),
         "exclude": Param("list", [], item="str", doc="channels never tested (e.g. the recording reference)"),
         "max_bads_fraction": Param("number", 0.2, min=0, max=1,
@@ -238,36 +239,42 @@ def _robust_z(x):
     "raw", "raw",
 )
 def _detect_bad_channels(state, p, ctx):
-    """Mark EEG channels as bad by robust z-scores of their variance / high-frequency power."""
+    """Mark EEG channels as bad: robust amplitude and high-frequency noise far from the other channels (PREP-like)."""
     import mne
     _need_raw(state, "detect_bad_channels")
     for m in p["measures"]:
-        if m not in ("variance", "high_frequency", "flat"):
-            raise MultiverseError(f"detect_bad_channels: unknown measure {m!r}.")
+        if m not in ("deviation", "high_frequency", "flat"):
+            raise MultiverseError(f"detect_bad_channels: unknown measure {m!r} (deviation, high_frequency, flat).")
     raw = state.raw
     picks = mne.pick_types(raw.info, eeg=True, exclude=[])
-    names = [raw.ch_names[i] for i in picks if raw.ch_names[i] not in p["exclude"]]
     _check_channels_exist(raw, p["exclude"], "detect_bad_channels")
+    names = [raw.ch_names[i] for i in picks if raw.ch_names[i] not in p["exclude"]]
     data = raw.get_data(picks=names)
+
+    def robust_sd(x):  # 0.7413 x interquartile range: insensitive to brief artifacts such as blinks
+        q75, q25 = np.percentile(x, [75, 25], axis=-1)
+        return 0.7413 * (q75 - q25)
+
     bads = set()
+    amp = robust_sd(data)
     if "flat" in p["measures"]:
-        sd = data.std(axis=1)
-        bads |= {n for n, s in zip(names, sd) if s < 1e-12}
-    feats = []
-    if "variance" in p["measures"]:
-        feats.append(np.log(np.maximum(data.var(axis=1), 1e-30)))
+        bads |= {n for n, a, sd in zip(names, amp, data.std(axis=1)) if sd < 1e-12 or a < 1e-12}
+    feats = []  # (values, two_sided)
+    if "deviation" in p["measures"]:
+        feats.append((np.log(np.maximum(amp, 1e-15)), True))  # too large or too small
     if "high_frequency" in p["measures"]:
         nyq = raw.info["sfreq"] / 2
         if p["h_split"] >= nyq:
             raise MultiverseError(f"detect_bad_channels: h_split {p['h_split']} Hz >= Nyquist {nyq} Hz.")
         hf = mne.filter.filter_data(data, raw.info["sfreq"], p["h_split"], None, verbose="error")
-        feats.append(np.log(np.maximum(hf.var(axis=1), 1e-30) / np.maximum(data.var(axis=1), 1e-30)))
-    for f in feats:
-        keep = np.ones(len(names), bool)
+        feats.append((np.log(np.maximum(robust_sd(hf), 1e-15) / np.maximum(robust_sd(data - hf), 1e-15)),
+                      False))  # only too noisy
+    for f, two_sided in feats:
+        keep = np.array([n not in bads for n in names])
         for _ in range(p["max_iter"]):
             z = np.zeros(len(names))
             z[keep] = _robust_z(f[keep])
-            new = keep & (np.abs(z) > p["z_threshold"])
+            new = keep & ((np.abs(z) if two_sided else z) > p["z_threshold"])
             if not new.any():
                 break
             keep &= ~new

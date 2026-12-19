@@ -20,13 +20,16 @@ OCC = ["O1", "Oz", "O2", "PO7", "PO8", "Iz"]
 
 
 def make_raw(seed=0, n_trials=240, effect_uv=0.0, sfreq=256.0, blink_rate=0.2, drift_uv=20.0,
-             prefix="", extra_markers=False):
+             prefix="", extra_markers=False, bad_channels=()):
     rng = np.random.default_rng(seed)
     names = SCALP + EXTRA
     soa = 1.6
     n_times = int((n_trials * soa + 3) * sfreq)
     t = np.arange(n_times) / sfreq
-    data = rng.standard_normal((len(names), n_times)) * 5e-6
+    # channels differ in noise level (electrode impedance); bad_channels are much noisier
+    scale = 5e-6 * np.exp(rng.normal(0, 0.15, (len(names), 1)))
+    scale[[names.index(c) for c in bad_channels]] *= 6
+    data = rng.standard_normal((len(names), n_times)) * scale
     # slow drift (removed by a high-pass)
     data += drift_uv * 1e-6 * np.sin(2 * np.pi * 0.03 * t + rng.uniform(0, 6, (len(names), 1)))
     # blinks: frontal + VEOG
